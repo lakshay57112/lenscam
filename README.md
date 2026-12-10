@@ -68,7 +68,39 @@ Trained with [`training/train_emotion.py`](training/train_emotion.py) on
   [`training/verify_tfjs_export.mjs`](training/verify_tfjs_export.mjs) loads it in TensorFlow.js and
   checks the predictions match Keras. CI runs that check on every push.
 
-<!-- RESULTS -->
+### Results
+
+On the FER-2013 test set (7,178 faces the model never saw during training):
+
+| Metric | Score |
+|---|---|
+| Test accuracy | **60.4%** |
+| Macro F1 (all 7 emotions weighted equally) | 56.9% |
+| Always guessing the most common emotion | 24.7% |
+
+For context, people agree with FER-2013's labels only about 65% of the time, because many of its
+faces are ambiguous or mislabelled.
+
+| Emotion | Recall (share of test faces caught) |
+|---|---|
+| angry | 53.4% |
+| disgust | 54.9% |
+| fear | 26.4% |
+| happy | 75.4% |
+| neutral | 70.4% |
+| sad | 47.1% |
+| surprise | 84.4% |
+
+Surprise is the easiest emotion for the model and fear the hardest.
+Trained for 30 epochs (best at epoch 30) in 91 minutes on a 2-core CPU,
+1,208,743 parameters, TensorFlow 2.22.0.
+
+Validation accuracy was still rising at epoch 30 with no sign of overfitting (see the curves), so a
+longer run (`--epochs 50`) should add a few points. Fear is the hard one: it gets mixed up with sad,
+surprise and neutral, the usual weak spot for models trained on FER-2013.
+
+![Confusion matrix](training/results/confusion_matrix.png)
+![Training curves](training/results/training_curves.png)
 
 ## The Lens crew
 
@@ -124,7 +156,7 @@ npm install && npm run verify    # TensorFlow.js must give the same predictions 
 ```
 
 It writes the browser model to `web/models/emotion/` and the charts and metrics to `training/results/`.
-On a 2-core CPU it takes about an hour.
+On a 2-core CPU, 30 epochs take about 90 minutes.
 
 ## Deploy (Hugging Face Spaces, free, no card)
 

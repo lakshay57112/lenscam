@@ -1,0 +1,34 @@
+{
+  "dataset": "FER-2013 (Kaggle msambare/fer2013)",
+  "train_images": 25839,
+  "test_images": 7178,
+  "labels": [
+    "angry",
+    "disgust",
+    "fear",
+    "happy",
+    "neutral",
+    "sad",
+    "surprise"
+  ],
+  "test_accuracy": 0.6042,
+  "test_macro_f1": 0.5693,
+  "majority_class_baseline": 0.2471,
+  "per_class_recall": {
+    "angry": 0.5344,
+    "disgust": 0.5495,
+    "fear": 0.2637,
+    "happy": 0.7537,
+    "neutral": 0.704,
+    "sad": 0.4715,
+    "surprise": 0.8436
+  },
+  "epochs_run": 30,
+  "best_epoch": 30,
+  "best_val_accuracy": 0.6077,
+  "parameters": 1208743,
+  "training_minutes_cpu": 90.7,
+  "quick_run": false,
+  "tensorflow": "2.22.0",
+  "keras": "3.16.0"
+}

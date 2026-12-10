@@ -1,0 +1,16 @@
+{
+  "labels": [
+    "angry",
+    "disgust",
+    "fear",
+    "happy",
+    "neutral",
+    "sad",
+    "surprise"
+  ],
+  "input_size": 48,
+  "input": "48x48 grayscale face, values 0-1",
+  "test_accuracy": 0.6042,
+  "test_macro_f1": 0.5693,
+  "trained": "2026-12-10"
+}

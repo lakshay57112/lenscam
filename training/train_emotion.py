@@ -199,6 +199,9 @@ def main() -> None:
     }
     (args.results_out / "metrics.json").write_text(json.dumps(metrics, indent=2))
 
+    # Keep the Keras model too (not committed) so it can be fine-tuned later, e.g. on your own webcam faces.
+    model.save(args.results_out / "emotion_cnn.keras")
+
     # Browser model + labels, then a few samples so TensorFlow.js can be checked against Keras.
     export_sequential(model, args.model_out, {
         "labels": labels, "input_size": SIZE, "input": "48x48 grayscale face, values 0-1",
