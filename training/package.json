@@ -1,0 +1,12 @@
+{
+  "name": "lenscam-training-check",
+  "private": true,
+  "type": "module",
+  "description": "Checks that the exported emotion model gives the same answers in TensorFlow.js as in Keras",
+  "scripts": {
+    "verify": "node verify_tfjs_export.mjs ../web/models/emotion results/parity_samples.json"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "4.22.0"
+  }
+}

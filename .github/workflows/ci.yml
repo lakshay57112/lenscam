@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  app:
+    name: Server and Lens crew tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  export:
+    name: TensorFlow -> TensorFlow.js export check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r training/requirements.txt
+      - name: Train for a few batches on a fake dataset and export
+        working-directory: training
+        run: |
+          python make_fake_dataset.py /tmp/fake_fer
+          python train_emotion.py --data /tmp/fake_fer --quick --model-out /tmp/model --results-out /tmp/results
+      - name: TensorFlow.js must give the same predictions as Keras
+        working-directory: training
+        run: |
+          npm install --no-audit --no-fund
+          node verify_tfjs_export.mjs /tmp/model /tmp/results/parity_samples.json
+      - name: The committed browser model must load in TensorFlow.js too
+        working-directory: training
+        run: |
+          if [ -f ../web/models/emotion/model.json ]; then
+            node verify_tfjs_export.mjs ../web/models/emotion results/parity_samples.json
+          else
+            echo "No trained model committed yet."
+          fi

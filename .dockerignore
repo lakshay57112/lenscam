@@ -1,0 +1,9 @@
+.git
+.github
+training
+tests
+scripts
+deploy
+node_modules
+**/__pycache__
+.env

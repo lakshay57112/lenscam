@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.pytest_cache/
+node_modules
+training/package-lock.json
+training/data/
+*.keras
+*.h5
+.DS_Store

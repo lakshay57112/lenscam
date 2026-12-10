@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LensCam: real-time emotion and object detection with visual search</title>
+  <meta name="description" content="Real-time emotion and object detection in the browser with TensorFlow.js, plus a Google Lens style search run by three CrewAI agents.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>LensCam</div>
+    <div class="toggles">
+      <label class="switch"><input type="checkbox" id="tObjects" checked><span>Objects</span></label>
+      <label class="switch"><input type="checkbox" id="tEmotions" checked><span>Emotions</span></label>
+      <span id="fps" class="chip" title="Frames analysed per second">0 fps</span>
+      <span id="mode" class="chip">checking server…</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="left">
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay" aria-label="Detections. Click a box to search it."></canvas>
+        <div id="stageMsg" class="stage-msg">
+          <p>Your camera is off.</p>
+          <button id="btnStart" class="primary">Start camera</button>
+          <p class="small">Video stays on this device. Only a crop you click is sent for search.</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="btnPause" disabled>Pause</button>
+        <button id="btnLensFrame" disabled>Lens the whole frame</button>
+        <label class="upload">Upload a photo<input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp"></label>
+      </div>
+      <p class="hint">Click any object box to search it. Faces show the detected emotion; LensCam never tries to identify people.</p>
+
+      <div class="cards">
+        <div class="card">
+          <h2>Emotion</h2>
+          <div id="emotionBars" class="bars"><p class="muted">No face in view.</p></div>
+        </div>
+        <div class="card">
+          <h2>Models</h2>
+          <ul class="models">
+            <li><span class="pill" id="pill-coco">waiting</span> Object detector <span class="muted">COCO-SSD, 80 classes</span></li>
+            <li><span class="pill" id="pill-face">waiting</span> Face finder <span class="muted">BlazeFace</span></li>
+            <li><span class="pill" id="pill-emotion">waiting</span> Emotion CNN <span class="muted" id="emotionInfo">trained on FER-2013</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel" aria-live="polite">
+      <div id="lensEmpty" class="empty">
+        <h2>Lens</h2>
+        <p>Click a box around an object and three AI agents work on it:</p>
+        <ol class="agents">
+          <li><b>Vision Analyst</b> looks at the crop and names the object.</li>
+          <li><b>Web Researcher</b> searches the web and finds similar images.</li>
+          <li><b>Lens Reporter</b> writes the card, using only links a search really returned.</li>
+        </ol>
+      </div>
+
+      <div id="lensLoading" class="loading" hidden>
+        <img id="loadingThumb" class="thumb" alt="">
+        <p><span class="spinner" aria-hidden="true"></span> The agents are working. This usually takes 10 to 40 seconds.</p>
+        <ol class="agents working">
+          <li>Vision Analyst</li><li>Web Researcher</li><li>Lens Reporter</li>
+        </ol>
+      </div>
+
+      <div id="lensError" class="error" hidden></div>
+      <article id="lensCard" class="lens-card" hidden></article>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    Emotion CNN trained with TensorFlow/Keras, running in your browser with TensorFlow.js. Lens search by CrewAI agents with Gemini.
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.min.umd.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
