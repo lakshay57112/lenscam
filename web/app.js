@@ -4,6 +4,7 @@
  * (trained with TensorFlow/Keras, exported for TensorFlow.js) reads each face.
  * All of that runs in the browser. Clicking a box crops it and sends only that crop
  * to the server, where three CrewAI agents run the Lens search.
+ * On a static host with no server, the Lens answers from the on-device detector instead.
  */
 "use strict";
 
@@ -14,7 +15,7 @@ const ctx = overlay.getContext("2d");
 
 const EMOTION_COLORS = {
   angry: "#f87171", disgust: "#a3e635", fear: "#c084fc", happy: "#facc15",
-  neutral: "#94a3b8", sad: "#60a5fa", surprise: "#fb923c",
+  neutral: "#94a3b8", sad: "#60a5fa", surprise: "#fb923c", contempt: "#f472b6",
 };
 const OBJECT_COLOR = "#22d3ee";
 const FACE_MIN_SCORE = 0.8;
@@ -49,7 +50,8 @@ async function loadEmotionModel() {
     state.emotion = model;
     setPill("emotion", "ready");
     if (meta.test_accuracy) {
-      $("emotionInfo").textContent = `trained on FER-2013, ${Math.round(meta.test_accuracy * 100)}% test accuracy`;
+      $("emotionInfo").textContent =
+        `trained on ${meta.dataset || "FER-2013"}, ${Math.round(meta.test_accuracy * 100)}% test accuracy`;
     }
   } catch (err) {
     setPill("emotion", "missing", "not found");
@@ -62,7 +64,7 @@ async function loadModels() {
   setPill("coco", "loading");
   setPill("face", "loading");
   await Promise.allSettled([
-    cocoSsd.load({ base: "lite_mobilenet_v2" })
+    cocoSsd.load({ base: "mobilenet_v2" }) // more accurate than lite_mobilenet_v2, a little slower
       .then((m) => { state.coco = m; setPill("coco", "ready"); })
       .catch((e) => { setPill("coco", "error"); console.error(e); }),
     blazeface.load({ maxFaces: 5 })
@@ -137,10 +139,10 @@ async function detect(source) {
 
 /* ---------- emotions ---------- */
 
-function squareBox(x1, y1, x2, y2, width, height, grow = 0.15) {
+function squareBox(x1, y1, x2, y2, width, height, grow = 0.15, center = null) {
   const size = Math.max(x2 - x1, y2 - y1) * (1 + grow);
-  const cx = (x1 + x2) / 2;
-  const cy = (y1 + y2) / 2;
+  const cx = center ? center[0] : (x1 + x2) / 2;
+  const cy = center ? center[1] : (y1 + y2) / 2;
   const x = Math.max(0, cx - size / 2);
   const y = Math.max(0, cy - size / 2);
   return { x, y, w: Math.min(size, width - x), h: Math.min(size, height - y) };
@@ -152,7 +154,10 @@ async function detectEmotions(source) {
   const found = await state.face.estimateFaces(source, false);
   const boxes = found
     .filter((f) => (Array.isArray(f.probability) ? f.probability[0] : f.probability) >= FACE_MIN_SCORE)
-    .map((f) => squareBox(f.topLeft[0], f.topLeft[1], f.bottomRight[0], f.bottomRight[1], width, height))
+    // BlazeFace's box sits high (forehead to mouth, chin cut off). FER-2013 faces are centred
+    // with the chin in frame, so centre the crop on the nose landmark instead.
+    .map((f) => squareBox(f.topLeft[0], f.topLeft[1], f.bottomRight[0], f.bottomRight[1], width, height,
+      0.15, f.landmarks && f.landmarks[2]))
     .filter((b) => b.w > 8 && b.h > 8);
   if (!boxes.length || !state.emotion) return boxes.map((b) => ({ ...b, probs: null }));
 
@@ -162,8 +167,14 @@ async function detectEmotions(source) {
     // Same grayscale formula as Pillow's "L" mode, which the training data used.
     const gray = rgb.mul(tf.tensor1d([0.299, 0.587, 0.114])).sum(2).expandDims(2).expandDims(0);
     const regions = boxes.map((b) => [b.y / height, b.x / width, (b.y + b.h) / height, (b.x + b.w) / width]);
-    const crops = tf.image.cropAndResize(gray, tf.tensor2d(regions), tf.zeros([boxes.length], "int32"), [n, n]);
-    return state.emotion.predict(crops.div(255));
+    // Crop at 4x size, then average 4x4 blocks down to n x n: a clean downscale, like the
+    // training faces had, instead of one bilinear jump that skips most of the pixels.
+    const big = tf.image.cropAndResize(gray, tf.tensor2d(regions), tf.zeros([boxes.length], "int32"), [n * 4, n * 4]);
+    const crops = tf.avgPool(big, 4, 4, "valid").div(255);
+    // Read each face and its mirror image and average the two (training used flips too).
+    const both = state.emotion.predict(tf.concat([crops, tf.reverse(crops, 2)]));
+    const [plain, mirrored] = tf.split(both, 2);
+    return plain.add(mirrored).div(2);
   });
   const values = await probs.array();
   probs.dispose();
@@ -342,6 +353,10 @@ async function sendLens(blob, objLabel, score, thumbUrl) {
   if (objLabel) form.append("label", objLabel);
   if (score != null) form.append("score", String(score));
   try {
+    if (!(await serverUp)) {
+      renderCard(offlineCard(objLabel, score), thumbUrl);
+      return;
+    }
     const res = await fetch("api/lens", { method: "POST", body: form });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `The Lens failed (${res.status}).`);
@@ -352,6 +367,22 @@ async function sendLens(blob, objLabel, score, thumbUrl) {
   } finally {
     state.lensBusy = false;
   }
+}
+
+// Same card the server gives in demo mode, built here when there is no server at all.
+function offlineCard(label, score) {
+  const facts = [];
+  if (label && score != null) facts.push(`COCO-SSD detected a ${label} with ${Math.round(score * 100)}% confidence.`);
+  facts.push("The full Lens (three CrewAI agents with Gemini and web search) runs when you start the server yourself: see the GitHub README.");
+  const links = label
+    ? [{ title: `Search Wikipedia for '${label}'`, url: `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(label)}` }]
+    : [];
+  const name = label ? label.replace(/\b\w/g, (c) => c.toUpperCase()) : "Unknown object";
+  return {
+    offline: true, steps: [],
+    result: { name, category: "detected object", summary: "This answer comes from the on-device detector only.",
+              confidence: "low", facts, links, similar_images: [] },
+  };
 }
 
 function safeUrl(url, httpsOnly = false) {
@@ -373,7 +404,9 @@ function renderCard(body, thumbUrl) {
   const r = body.result;
   const card = $("lensCard");
   card.replaceChildren();
-  if (body.demo) {
+  if (body.offline) {
+    card.append(el("div", { className: "demo-banner", textContent: "Static demo: this page has no server, so this card comes from the on-device detector only." }));
+  } else if (body.demo) {
     card.append(el("div", { className: "demo-banner", textContent: "Demo mode: the server has no Gemini key, so this card comes from the on-device detector only." }));
   }
   const head = el("div", { className: "head" });
@@ -451,11 +484,20 @@ $("fileInput").addEventListener("change", async (e) => {
 $("tObjects").addEventListener("change", (e) => { state.objectsOn = e.target.checked; });
 $("tEmotions").addEventListener("change", (e) => { state.emotionsOn = e.target.checked; });
 
-fetch("api/health").then((r) => r.json()).then((h) => {
+// Resolves to true when the Lens server answers, false on a static host (GitHub Pages, a static Space).
+const serverUp = fetch("api/health").then((r) => r.json()).then((h) => {
+  if (h.status !== "ok") throw new Error("no server");
   const chip = $("mode");
   chip.textContent = h.demo_mode ? "demo mode" : "Lens live";
   chip.className = `chip ${h.demo_mode ? "demo" : "live"}`;
   chip.title = h.demo_mode ? "No Gemini key on the server: Lens answers come from the on-device detector" : `Lens agents use ${h.model}`;
-}).catch(() => { $("mode").textContent = "server offline"; });
+  return true;
+}).catch(() => {
+  const chip = $("mode");
+  chip.textContent = "static demo";
+  chip.className = "chip demo";
+  chip.title = "No Lens server here: detection runs in your browser, Lens answers come from the on-device detector";
+  return false;
+});
 
 loadModels();

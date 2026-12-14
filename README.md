@@ -147,24 +147,67 @@ python scripts/try_lens.py photo.jpg cup
 
 ## Train the emotion model yourself
 
+### FER+ on a free GPU (recommended)
+
+[FER+](https://github.com/microsoft/FERPlus) is FER-2013's faces relabelled by 10 people each, with an
+8th emotion, contempt. FER-2013's own labels are noisy (people agree with them only about 65% of the
+time), so cleaner labels are the biggest accuracy win for this model.
+
+Open [`training/train_ferplus_colab.ipynb`](training/train_ferplus_colab.ipynb) in Google Colab, pick a
+T4 GPU and run all. It downloads the data, trains, checks the TensorFlow.js export and gives you a zip
+to unzip over the repo.
+
+What the FER+ training does:
+
+- **Soft labels.** Each face is trained on the spread of its votes (e.g. 70% sad, 30% neutral), the
+  "cross-entropy" scheme from the FER+ paper. Single votes are dropped as noise, and faces most
+  taggers called "unknown" or "not a face" are left out.
+- **Honest evaluation.** The test set is FER+'s PrivateTest faces with a clear majority label. It is
+  lopsided (about 1,100 neutral faces, under 20 each for contempt and disgust), so macro F1 and
+  per-emotion recall are reported next to accuracy.
+- **Mirror averaging.** Accuracy is measured the way the app runs: each face and its mirror image,
+  averaged.
+- **Training recipe:** AdamW with warm-up and cosine decay, square-root class weights, flips,
+  small rotations, shifts, zoom, contrast and brightness changes, and cutout. Mixed precision on GPU;
+  the exported model is always float32.
+- **A safety check on the data.** FER+ only ships votes, matched to `fer2013.csv` by row number. The
+  loader refuses to train if the two files disagree on which rows are train, val and test.
+
+`--arch wide` (2.4M parameters, the default) is more accurate. `--arch base` (1.2M) is the original
+size and about 3x cheaper per face in the browser.
+
+### Locally
+
 ```bash
 pip install -r training/requirements.txt
-# download FER-2013 from Kaggle and unzip it to training/data/fer2013 (train/ and test/ inside)
 cd training
-python train_emotion.py --data data/fer2013
+# FER+: fer2013.csv from the Kaggle challenge + fer2013new.csv from github.com/microsoft/FERPlus
+python train_emotion.py --fer-csv data/fer2013.csv --ferplus-csv data/fer2013new.csv
+# or the original FER-2013 image folders (train/ and test/ inside), 7 emotions
+python train_emotion.py --data data/fer2013 --arch base --epochs 30
 npm install && npm run verify    # TensorFlow.js must give the same predictions as Keras
 ```
 
 It writes the browser model to `web/models/emotion/` and the charts and metrics to `training/results/`.
-On a 2-core CPU, 30 epochs take about 90 minutes.
+The app reads the emotions from `labels.json`, so a 7-emotion or 8-emotion model both work.
 
-## Deploy (Hugging Face Spaces, free, no card)
+## Deploy
 
-1. On huggingface.co: **New Space** → SDK **Docker** → **Blank**, named `lenscam`.
-2. In the Space's **Settings → Variables and secrets**, add the secret `GEMINI_API_KEY`.
-3. Run `./scripts/push_to_hf_space.sh <your-hf-username>` and log in with a write token.
+**Static demo (free, no card):** object detection, face detection and the emotion CNN all run in the
+browser, so the web app works as a static site. With no server, the Lens answers from the on-device
+detector and the page shows "static demo".
 
-The same `Dockerfile` also runs on Render or any container host (it reads `PORT`).
+```bash
+pip install -U huggingface_hub
+hf auth login                                   # paste a token with Write access
+python scripts/deploy_hf.py <your-hf-username>  # add --dry-run to see the file list first
+```
+
+This creates a static Hugging Face Space named `lenscam` (or updates it) and uploads `web/`. It uploads
+through the Hugging Face API, so the model weights go up without Git LFS, and it works the same on Windows.
+
+**Full app with the Lens agents:** the `Dockerfile` runs the FastAPI server and web app together on any
+container host (it reads `PORT`). Hugging Face Docker Spaces need a PRO plan.
 
 ## Tests
 
@@ -185,7 +228,7 @@ app/                 FastAPI server
   lens/tools.py      inspect_image (Gemini), web_search and image_search (ddgs)
   lens/images.py     upload checks and EXIF stripping
 web/                 the browser app (TensorFlow.js) and the exported emotion model
-training/            emotion CNN training, TF.js export and the parity check
+training/            emotion CNN training (FER+ or FER-2013), Colab notebook, TF.js export, parity check
 tests/               pytest suite, with a scripted LLM for the crew
 scripts/             Hugging Face deploy script, command-line Lens
 ```
