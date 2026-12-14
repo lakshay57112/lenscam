@@ -10,7 +10,7 @@ Real-time emotion and object detection from your webcam, plus a Google Lens styl
 click any detected object and three AI agents work out what it is, find facts and links, and
 show visually similar images.
 
-- **Emotion detection:** a CNN I trained on FER-2013 with TensorFlow/Keras, running live in the
+- **Emotion detection:** a CNN I trained on FER+ (85% test accuracy) with TensorFlow/Keras, running live in the
   browser with TensorFlow.js.
 - **Object detection:** COCO-SSD (80 everyday object classes) in TensorFlow.js, drawn as live boxes.
 - **Lens search:** a CrewAI crew (Vision Analyst, Web Researcher, Lens Reporter) using Gemini and
@@ -47,7 +47,7 @@ flowchart LR
 |---|---|---|
 | COCO-SSD (`lite_mobilenet_v2`) | browser | finds objects in every frame |
 | BlazeFace | browser | finds faces in every frame |
-| Emotion CNN | browser | reads each face as one of 7 emotions; probabilities are smoothed across frames so labels don't flicker |
+| Emotion CNN | browser | reads each face as one of 8 emotions; probabilities are smoothed across frames so labels don't flicker |
 | Vision Analyst | server | looks at the crop with Gemini and names the object (brand or model only if readable) |
 | Web Researcher | server | searches the web (DuckDuckGo via `ddgs`, no key needed) for facts, pages and similar images |
 | Lens Reporter | server | writes the card from the other two agents' notes only |
@@ -56,13 +56,15 @@ flowchart LR
 ## Emotion model
 
 Trained with [`training/train_emotion.py`](training/train_emotion.py) on
-[FER-2013](https://www.kaggle.com/datasets/msambare/fer2013) (28,709 training and 7,178 test faces,
-48×48 grayscale, 7 emotions).
+[FER+](https://github.com/microsoft/FERPlus): the 35,887 FER-2013 faces (48×48 grayscale) relabelled by
+10 people each, with 8 emotions. After dropping faces the taggers couldn't agree on, that leaves 27,956
+training and 3,153 test faces. Trained in 11 minutes on a free Colab T4 GPU with
+[`training/train_ferplus_colab.ipynb`](training/train_ferplus_colab.ipynb).
 
-- **Architecture:** 4 convolution blocks (32 → 64 → 128 → 256 filters, two 3×3 convolutions each,
-  batch norm, max-pool, dropout), global average pooling, a 128-unit dense layer, softmax. 1.2M parameters.
-- **Training:** Adam, light augmentation (flip, rotation, shift, zoom, contrast), class weights for the
-  rare classes, learning-rate drop on plateau, early stopping on validation accuracy.
+- **Architecture:** 4 convolution blocks (64 → 128 → 256 → 256 filters, two 3×3 convolutions each,
+  batch norm, max-pool, dropout), global average pooling, a 256-unit dense layer, softmax. 2.4M parameters.
+- **Training:** soft labels from the vote spread, AdamW with warm-up and cosine decay, square-root class
+  weights, augmentation (flip, rotation, shift, zoom, contrast, brightness, cutout), mixed precision.
 - **Export:** the official `tensorflowjs` converter does not install with TensorFlow 2.22 / Keras 3, so
   [`training/export_tfjs.py`](training/export_tfjs.py) writes the TensorFlow.js layers format directly.
   [`training/verify_tfjs_export.mjs`](training/verify_tfjs_export.mjs) loads it in TensorFlow.js and
@@ -70,34 +72,36 @@ Trained with [`training/train_emotion.py`](training/train_emotion.py) on
 
 ### Results
 
-On the FER-2013 test set (7,178 faces the model never saw during training):
+On the FER+ test set (3,153 faces the model never saw), each face read together with its mirror image,
+as the app does:
 
 | Metric | Score |
 |---|---|
-| Test accuracy | **60.4%** |
-| Macro F1 (all 7 emotions weighted equally) | 56.9% |
-| Always guessing the most common emotion | 24.7% |
+| Test accuracy | **85.3%** (85.1% without mirror averaging) |
+| Macro F1 (all 8 emotions weighted equally) | 72.2% |
+| Always guessing the most common emotion | 34.6% |
 
-For context, people agree with FER-2013's labels only about 65% of the time, because many of its
-faces are ambiguous or mislabelled.
+| Emotion | Test faces | Recall | Precision |
+|---|---|---|---|
+| happy | 893 | 91.7% | 95.0% |
+| neutral | 1,090 | 86.5% | 87.2% |
+| surprise | 396 | 85.6% | 86.0% |
+| angry | 273 | 85.0% | 79.2% |
+| fear | 83 | 74.7% | 56.9% |
+| sad | 384 | 72.7% | 72.8% |
+| disgust | 18 | 55.6% | 43.5% |
+| contempt | 16 | 31.2% | 71.4% |
 
-| Emotion | Recall (share of test faces caught) |
-|---|---|
-| angry | 53.4% |
-| disgust | 54.9% |
-| fear | 26.4% |
-| happy | 75.4% |
-| neutral | 70.4% |
-| sad | 47.1% |
-| surprise | 84.4% |
+The gap between accuracy and macro F1 comes from the rare emotions: disgust and contempt have under 20
+test faces each, so their scores are both low and noisy. The mix-ups are the ones people make too:
+sad read as neutral (19%), contempt as neutral (44%), disgust as angry (28%), fear as surprise (13%).
+Validation accuracy peaked at 86.1% (epoch 48 of 60) and tracked training accuracy throughout, so the
+model is not overfitting.
 
-Surprise is the easiest emotion for the model and fear the hardest.
-Trained for 30 epochs (best at epoch 30) in 91 minutes on a 2-core CPU,
-1,208,743 parameters, TensorFlow 2.22.0.
-
-Validation accuracy was still rising at epoch 30 with no sign of overfitting (see the curves), so a
-longer run (`--epochs 50`) should add a few points. Fear is the hard one: it gets mixed up with sad,
-surprise and neutral, the usual weak spot for models trained on FER-2013.
+**Before, on the original FER-2013 labels:** 60.4% test accuracy and 56.9% macro F1 with a 1.2M-parameter
+model (7 emotions). The two numbers aren't measured on the same labels, so they aren't a like-for-like
+comparison, but FER+'s labels are much closer to what people actually see in the faces, and that is the
+point of switching: people agree with FER-2013's original labels only about 65% of the time.
 
 ![Confusion matrix](training/results/confusion_matrix.png)
 ![Training curves](training/results/training_curves.png)
@@ -235,7 +239,7 @@ scripts/             Hugging Face deploy script, command-line Lens
 
 ## Limits
 
-- FER-2013 is small, low-resolution and posed; lighting, glasses and head angle all change the
+- FER+ uses FER-2013's faces, which are small, low-resolution and posed; lighting, glasses and head angle all change the
   emotion read. It is a demo of the technique, not something to judge people by.
 - COCO-SSD knows 80 everyday classes. For anything else, use **Lens the whole frame** or upload a photo;
   Gemini does the identifying.
